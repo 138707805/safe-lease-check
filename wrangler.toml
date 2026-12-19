@@ -1,0 +1,7 @@
+name = "safe-lease-check"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"
+
+# Workers AI 바인딩 — Pages Function에서 env.AI로 호출
+[ai]
+binding = "AI"
