@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { analyze, formatManwon, parseKoreanAmount, validateInput } from './engine'
 import { SAMPLES } from './samples'
-import { buildReport } from './report'
+import { buildReport, landlordMessage, overallVerdict } from './report'
 import type { AnalyzeInput, Level } from './types'
 
 const levelOf = (input: AnalyzeInput, id: string) => analyze(input).findings.find((f) => f.id === id)?.level
@@ -84,6 +84,30 @@ describe('특약 규칙', () => {
   it('5% 초과 인상 → 주의', () => {
     expect(levelOf(m('임대인은 매년 차임을 10% 인상할 수 있다.'), 'rent-increase')).toBe('warning')
   })
+  it('계약갱신요구권 포기 → 위험, 임대인 거절 금지 문장은 오탐하지 않는다', () => {
+    expect(levelOf(m('임차인은 계약갱신을 요구하지 않는다.'), 'renewal')).toBe('danger')
+    expect(levelOf(m('임대인은 임차인의 계약갱신 요구를 거절할 수 없다.'), 'renewal')).toBeUndefined()
+  })
+  it('장기수선충당금: 임차인 최종 부담 → 주의, 반환 약정 있으면 통과', () => {
+    expect(levelOf(m('장기수선충당금은 임차인이 부담한다.'), 'long-term-repair')).toBe('warning')
+    expect(levelOf(m('장기수선충당금은 임차인이 납부하고 퇴거 시 반환한다.'), 'long-term-repair')).toBeUndefined()
+  })
+  it('금액 없는 보증금 공제 → 주의, 정액 기재는 통과', () => {
+    expect(levelOf(m('청소비는 임대인이 정한 금액을 보증금에서 공제한다.'), 'deduction')).toBe('warning')
+    expect(levelOf(m('퇴실 청소비 50,000원은 보증금에서 공제한다.'), 'deduction')).toBeUndefined()
+  })
+  it('위반건축물: 전세 위험, 월세 주의, 부정문 제외', () => {
+    expect(levelOf({ leaseType: 'jeonse', text: '본 건물은 위반건축물로 등재되어 있다.' }, 'building')).toBe('danger')
+    expect(levelOf(m('본 건물은 위반건축물로 등재되어 있다.'), 'building')).toBe('warning')
+    expect(levelOf(m('위반건축물이 아님을 확인하였다.'), 'building')).toBeUndefined()
+  })
+  it('다가구·대리 계약일 때만 해당 보호 특약을 검사한다', () => {
+    expect(levelOf(m('아파트 계약'), 'prior-tenants')).toBeUndefined()
+    expect(levelOf({ leaseType: 'jeonse', text: '다가구주택 전세' }, 'prior-tenants')).toBe('danger')
+    expect(levelOf(m('다가구주택. 임대인은 확정일자 부여현황을 제시한다.'), 'prior-tenants')).toBe('safe')
+    expect(levelOf(m('임대인의 대리인이 계약한다.'), 'agent')).toBe('warning')
+    expect(levelOf(m('임대인의 대리인이 위임장을 첨부하여 계약한다.'), 'agent')).toBe('safe')
+  })
   it('본문이 없으면 문구 규칙을 돌리지 않는다', () => {
     expect(analyze({ leaseType: 'monthly', text: '' }).findings).toEqual([])
   })
@@ -93,9 +117,9 @@ describe('샘플 3종 진단', () => {
   const [toxic, kkangtong, safe] = SAMPLES.map((s) => s.input)
 
   it('① 독소 특약 원룸 월세: 독소 특약을 위험으로 잡는다', () => {
-    for (const id of ['restore', 'deposit-condition', 'deposit-interest', 'landlord-termination'])
+    for (const id of ['restore', 'deposit-condition', 'deposit-interest', 'landlord-termination', 'renewal'])
       expect(levelOf(toxic, id), id).toBe('danger')
-    expect(levelOf(toxic, 'repair')).toBe('warning')
+    for (const id of ['repair', 'deduction', 'prior-tenants']) expect(levelOf(toxic, id), id).toBe('warning')
     expect(levelOf(toxic, 'ratio')).toBe('warning')
     expect(analyze(toxic).prescriptions.length).toBeGreaterThanOrEqual(6)
   })
@@ -106,6 +130,7 @@ describe('샘플 3종 진단', () => {
     expect(levelOf(kkangtong, 'ratio')).toBe('danger')
     expect(levelOf(kkangtong, 'next-day')).toBe('danger')
     expect(levelOf(kkangtong, 'mortgage-cancel')).toBe('warning')
+    expect(levelOf(kkangtong, 'agent')).toBe('warning')
     expect(r.findings[0].level).toBe('danger')
   })
 
@@ -116,12 +141,27 @@ describe('샘플 3종 진단', () => {
     expect(analyze(safe).prescriptions).toEqual([])
   })
 
+  it('종합 판정: 위험 있으면 보류, 안전 샘플은 비교적 안전', () => {
+    expect(overallVerdict(analyze(toxic))?.label).toBe('계약 보류 권장')
+    expect(overallVerdict(analyze(safe))?.label).toBe('비교적 안전')
+    expect(overallVerdict(analyze({ leaseType: 'monthly', text: '' }))).toBeNull()
+  })
+
+  it('집주인 요청 메시지에 처방 특약이 번호순으로 들어간다', () => {
+    const r = analyze(toxic)
+    const msg = landlordMessage(r)
+    expect(msg).toMatch(/^안녕하세요/)
+    expect(msg).toContain(`1. ${r.prescriptions[0].clause}`)
+  })
+
   it('보고서 내보내기에 체크리스트·처방전·면책 문구가 들어간다', () => {
     const r = analyze(toxic)
     const md = buildReport(r, 'md')
     expect(md).toContain('## 안전 특약 처방전')
     expect(md).toContain('- [ ] 🔴 위험')
     expect(md).toContain('법률 자문이 아닌')
+    expect(md).toContain('종합 판정: 🔴 계약 보류 권장')
+    expect(md).toContain('## 계약 전 필수 확인 서류')
     const txt = buildReport(r, 'txt')
     expect(txt).not.toContain('##')
     expect(txt).toContain(r.prescriptions[0].clause)

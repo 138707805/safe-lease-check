@@ -72,6 +72,10 @@ describe('Pages Function /api/analyze', () => {
     expect((await onRequestPost({ request: post('{'), env: {} })).status).toBe(400)
     expect((await onRequestPost({ request: post(JSON.stringify({ text: '', deposit: -5 })), env: {} })).status).toBe(400)
   })
+
+  it('너무 큰 요청은 413', async () => {
+    expect((await onRequestPost({ request: post(JSON.stringify({ text: 'x'.repeat(300_000) })), env: {} })).status).toBe(413)
+  })
 })
 
 describe('브라우저 클라이언트 폴백', () => {

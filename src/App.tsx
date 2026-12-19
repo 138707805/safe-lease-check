@@ -29,7 +29,7 @@ const inputCls =
 
 export default function App() {
   const [form, setForm] = useState<Form>(EMPTY)
-  const [result, setResult] = useState<AnalyzeResult | null>(null)
+  const [result, setResult] = useState<{ data: AnalyzeResult; text: string } | null>(null)
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
   const [sampleId, setSampleId] = useState<string | null>(null)
@@ -45,7 +45,7 @@ export default function App() {
     setMessage('')
     setLoading(true)
     try {
-      setResult(await requestAnalysis(input))
+      setResult({ data: await requestAnalysis(input), text: input.text })
       requestAnimationFrame(() => {
         resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
         resultsRef.current?.focus({ preventScroll: true })
@@ -101,7 +101,7 @@ export default function App() {
           {DISCLAIMER}
         </div>
 
-        <section aria-labelledby="samples-h">
+        <section aria-labelledby="samples-h" className="print:hidden">
           <h2 id="samples-h" className="text-xl font-bold">1클릭 샘플 체험</h2>
           <p className="mt-1 text-slate-700">버튼을 누르면 샘플 계약서를 바로 진단해요.</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -122,7 +122,7 @@ export default function App() {
           </div>
         </section>
 
-        <section aria-labelledby="form-h" className="rounded-2xl border border-slate-300 bg-white p-4 shadow-sm sm:p-6">
+        <section aria-labelledby="form-h" className="print:hidden rounded-2xl border border-slate-300 bg-white p-4 shadow-sm sm:p-6">
           <h2 id="form-h" className="text-xl font-bold">직접 진단하기</h2>
           <form
             className="mt-4 space-y-5"
@@ -149,7 +149,7 @@ export default function App() {
                 [
                   ['deposit', '보증금', '예: 25000 (= 2억 5천만원)'],
                   ['marketPrice', '집 시세(매매가)', '예: 35000'],
-                  ['seniorDebt', '선순위 채권 합계', '근저당 채권최고액 등'],
+                  ['seniorDebt', '선순위 채권 합계', '채권최고액 + 다가구 선순위 보증금'],
                 ] as const
               ).map(([k, label, hint]) => (
                 <div key={k}>
@@ -200,7 +200,7 @@ export default function App() {
 
         <div aria-live="polite" aria-busy={loading}>
           {loading && <p className="text-center font-semibold text-slate-700">🔎 계약서를 판독하고 있어요…</p>}
-          {result && !loading && <Results result={result} headingRef={resultsRef} />}
+          {result && !loading && <Results result={result.data} text={result.text} headingRef={resultsRef} />}
         </div>
       </main>
 

@@ -109,6 +109,15 @@ export const CLAUSES = {
   tax: '임대인은 계약 체결 시 국세·지방세 완납증명서를 임차인에게 제시하며, 잔금 지급일 전 체납 사실이 확인되면 임차인은 계약을 해제하고 지급한 금원 전액을 반환받는다.',
   mortgageCancel:
     '임대인은 잔금 지급과 동시에 기존 근저당권을 말소(또는 약정한 금액 이하로 감액 등기)하며, 이를 이행하지 않을 경우 임차인은 계약을 해제할 수 있고 임대인은 지급받은 금원 전액을 즉시 반환한다.',
+  renewal: '임차인의 계약갱신요구권(주택임대차보호법 제6조의3)은 이 계약의 어떠한 특약으로도 제한되지 않는다.',
+  longTermRepair:
+    '장기수선충당금은 소유자인 임대인이 부담하며, 임차인이 관리비와 함께 납부한 금액은 계약 종료 시 임대인이 정산하여 반환한다.',
+  deduction:
+    '보증금에서 공제할 수 있는 금액은 미납 차임·관리비와 임차인의 고의·과실로 인한 손해 중 영수증 등으로 확인된 금액에 한하며, 퇴실 청소비는 ○○원으로 정액 기재한다.',
+  building: '임대인은 해당 주택이 건축물대장상 위반건축물이 아님을 보증하며, 위반건축물로 확인되어 전세자금대출·보증보험이 거절되는 경우 임차인은 계약을 해제하고 지급한 금원 전액을 즉시 반환받는다.',
+  priorTenants:
+    '임대인은 계약 체결 전 선순위 임대차 정보(확정일자 부여현황 및 다른 임차인의 보증금 총액)를 임차인에게 제시하며, 제시한 내용이 사실과 다른 경우 임차인은 계약을 해제하고 지급한 금원 전액을 즉시 반환받는다.',
+  agent: '본 계약은 임대인의 대리인이 체결하며, 대리인은 임대인의 위임장과 인감증명서를 첨부한다. 계약금·잔금은 등기부상 소유자 명의 계좌로만 지급한다.',
   registry: '임대인은 잔금 지급일까지 신탁·압류·가압류·가처분·경매 등 임차권에 앞서는 권리 하자를 모두 해소하며, 해소하지 못할 경우 임차인은 계약을 해제하고 지급한 금원 전액을 즉시 반환받는다.',
 }
 
@@ -116,7 +125,7 @@ export const CLAUSES = {
 
 type Rule = (ctx: { s: string[]; text: string; input: AnalyzeInput }) => Omit<Finding, 'source'> | null
 
-const NEGATED = /(없음|없다|없는|없을|아니|않)/
+const NEGATED = /(없음|없다|없는|없을|아니|아님|않)/
 
 const RULES: Rule[] = [
   // 원상복구 의무 포괄 부과
@@ -191,6 +200,44 @@ const RULES: Rule[] = [
       evidence: quote(x), clause: CLAUSES.registry,
     } : null
   },
+  // 계약갱신요구권 포기
+  ({ s }) => {
+    const x = s.find((y) => /(임차인|세입자)/.test(y) && /갱신\s*(요구|청구)|계약\s*갱신/.test(y) &&
+      /(포기|하지\s*(않|아니)|할\s*수\s*없|요구하지|청구하지|불가)/.test(y) && !/임대인[은는이가]?[^.]{0,20}거절/.test(y))
+    return x ? {
+      id: 'renewal', level: 'danger', title: '계약갱신요구권 포기·제한 특약',
+      reason: '임차인은 1회에 한해 2년 계약 갱신을 요구할 수 있고(주택임대차보호법 제6조의3), 이를 미리 포기시키는 약정은 임차인에게 불리하여 효력이 없습니다(제10조). 그래도 분쟁 소지가 되니 빼는 것이 좋습니다.',
+      evidence: quote(x), clause: CLAUSES.renewal,
+    } : null
+  },
+  // 장기수선충당금 전가
+  ({ s }) => {
+    const x = find(s, /장기\s*수선\s*충당금/, /(임차인|세입자)/, /(부담|납부)/)
+    return x && !/(반환|돌려|정산|임대인이\s*부담|소유자가\s*부담)/.test(x) ? {
+      id: 'long-term-repair', level: 'warning', title: '장기수선충당금을 임차인에게 최종 부담',
+      reason: '장기수선충당금은 공동주택관리법상 소유자가 부담합니다. 임차인이 관리비와 함께 냈다면 계약 종료 시 돌려받을 수 있어야 합니다.',
+      evidence: quote(x), clause: CLAUSES.longTermRepair,
+    } : null
+  },
+  // 보증금 임의 공제
+  ({ s }) => {
+    const x = s.find((y) => /보증금/.test(y) && /(공제|차감|제하고|빼고)/.test(y) && !/(원상|이자)/.test(y) &&
+      /(임대인이\s*정한|임대인\s*임의|임의로|기타\s*비용|명목|일체|청소비)/.test(y) && !/\d[\d,]*\s*원/.test(y))
+    return x ? {
+      id: 'deduction', level: 'warning', title: '금액이 정해지지 않은 보증금 공제 조항',
+      reason: '청소비·기타 비용을 임대인이 정하는 대로 보증금에서 빼는 조항은 퇴거 때 과다 공제 분쟁으로 이어지기 쉽습니다. 공제 항목과 금액을 미리 정해 두세요.',
+      evidence: quote(x), clause: CLAUSES.deduction,
+    } : null
+  },
+  // 위반건축물
+  ({ s, input }) => {
+    const x = s.find((y) => /위반\s*건축물/.test(y) && !NEGATED.test(y))
+    return x ? {
+      id: 'building', level: input.leaseType === 'jeonse' ? 'danger' : 'warning', title: '위반건축물 기재',
+      reason: '위반건축물은 전세자금대출·전세보증금반환보증이 거절될 수 있고, 불법 개조된 공간(예: 근린생활시설 주거 사용)은 보호에 공백이 생길 수 있습니다.',
+      evidence: quote(x), clause: CLAUSES.building,
+    } : null
+  },
   // 차임 인상
   ({ s }) => {
     const x = s.find((y) => /(차임|월세|보증금)/.test(y) && /(인상|증액|올릴|올린)/.test(y) &&
@@ -216,7 +263,7 @@ const RULES: Rule[] = [
 const PROTECTIONS: {
   id: string
   only?: LeaseType
-  when?: (seniorDebt: number) => boolean
+  when?: (c: { seniorDebt: number; text: string }) => boolean
   present: RegExp[]
   missingLevel: (t: LeaseType) => Level
   safeTitle: string
@@ -262,13 +309,32 @@ const PROTECTIONS: {
     clause: CLAUSES.tax,
   },
   {
-    id: 'mortgage-cancel', only: 'jeonse', when: (d) => d > 0, present: [/(말소|감액)/],
+    id: 'mortgage-cancel', only: 'jeonse', when: (c) => c.seniorDebt > 0, present: [/(말소|감액)/],
     missingLevel: () => 'warning',
     safeTitle: '기존 근저당 말소·감액 조건 특약 있음',
     missingTitle: '기존 근저당 말소·감액 조건 특약 누락',
     missingWhat: "'잔금일에 기존 근저당 말소(감액)'",
     reason: '근저당이 있는 집은 경매 시 근저당권자가 보증금보다 먼저 배당받습니다. 말소·감액을 잔금 조건으로 걸어 두어야 합니다.',
     clause: CLAUSES.mortgageCancel,
+  },
+  {
+    id: 'prior-tenants', when: (c) => /다가구/.test(c.text),
+    present: [/(선순위\s*(임대차|임차|보증금)|확정일자\s*부여\s*현황|임대차\s*정보|다른\s*임차인)/],
+    missingLevel: (t) => (t === 'jeonse' ? 'danger' : 'warning'),
+    safeTitle: '다가구 선순위 임대차 정보 확인 특약 있음',
+    missingTitle: '다가구주택 선순위 임차인 보증금 확인 특약 누락',
+    missingWhat: "'선순위 임대차 정보(확정일자 부여현황) 제시'",
+    reason: '다가구주택은 한 건물에 여러 세입자가 있어, 먼저 확정일자를 받은 세입자들의 보증금이 내 보증금보다 먼저 배당됩니다. 임대인에게 선순위 임대차 정보 제시를 요구할 수 있습니다(주택임대차보호법 제3조의7).',
+    clause: CLAUSES.priorTenants,
+  },
+  {
+    id: 'agent', when: (c) => /(대리인|대리\s*계약|위임을\s*받)/.test(c.text), present: [/(위임장|인감\s*증명)/],
+    missingLevel: () => 'warning',
+    safeTitle: '대리 계약 위임장·인감증명 확인 있음',
+    missingTitle: '대리인 계약인데 위임장·인감증명 확인 특약 누락',
+    missingWhat: "'위임장·인감증명서 첨부, 소유자 명의 계좌 입금'",
+    reason: '소유자가 아닌 대리인과 계약하면 대리권이 없을 때 계약 효력을 다투기 어렵습니다. 위임장·인감증명서를 받고 돈은 반드시 소유자 명의 계좌로 보내세요.',
+    clause: CLAUSES.agent,
   },
 ]
 
@@ -325,7 +391,7 @@ export function analyze(input: AnalyzeInput): AnalyzeResult {
     }
     for (const p of PROTECTIONS) {
       if (p.only && p.only !== input.leaseType) continue
-      if (p.when && !p.when(seniorDebt ?? 0)) continue
+      if (p.when && !p.when({ seniorDebt: seniorDebt ?? 0, text })) continue
       const hit = find(s, ...p.present)
       findings.push(hit
         ? { id: p.id, level: 'safe', title: p.safeTitle, reason: p.reason, evidence: quote(hit), source: 'rules' }
