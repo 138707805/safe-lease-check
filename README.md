@@ -3,6 +3,8 @@
 자취·전월세 계약서의 독소 특약과 깡통전세 위험을 3단(위험·주의·안전)으로 판독하고,
 집주인·공인중개사에게 그대로 보낼 수 있는 **안전 특약 처방전**을 만들어 주는 무료 웹 도구입니다.
 
+**라이브 주소**: https://safe-lease-check.pages.dev — 로그인·결제·API 키 없이 누구나 즉시 체험할 수 있습니다. (Cloudflare Pages · Workers AI `[ai]` 바인딩 연결, 2026-12-20 확인)
+
 - **로그인·결제·API 키 입력 없이** 누구나 즉시 체험할 수 있습니다.
 - **법률 자문이 아닌 사전 점검 참고 도구**입니다. (화면에 면책 안내 표시)
 
@@ -117,6 +119,9 @@ npm run pages:deploy
   Settings → Bindings → Add → Workers AI, 변수 이름 `AI`로 추가한 뒤 재배포하세요.
 
 바인딩이 없거나 Workers AI 무료 한도를 넘어도 앱은 규칙 엔진으로 계속 동작합니다(화면에 분석 방식과 폴백 사유 표시).
+
+- 현재 배포: https://safe-lease-check.pages.dev (프로젝트 `safe-lease-check`, production 브랜치 `main`)
+- 2026-12-20 라이브 확인: 샘플 3종 모두 `POST /api/analyze` → `mode: "ai"` (Workers AI + 규칙 엔진), 폴백 없음.
 
 ## 개발 문서
 
