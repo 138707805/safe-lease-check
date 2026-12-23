@@ -127,17 +127,44 @@ type Rule = (ctx: { s: string[]; text: string; input: AnalyzeInput }) => Omit<Fi
 
 const NEGATED = /(없음|없다|없는|없을|아니|아님|않)/
 
+/* ── 원상복구 특약: 안전한 제한 문구와 포괄 부과 문구를 구분 ── */
+const RESTORE_HIT = /원상\s*(복구|회복)/
+// 임차인 책임에서 빼야 할 대상(자연 마모·노후·통상 손모)
+const RESTORE_WEAR = /(통상|자연|일상|정상)(?:의)?\s*(?:사용(?:에\s*따른)?\s*)?(?:손모|마모|노후)|(?:손모|마모|노후)/
+// 제외·면제 표현
+const RESTORE_EXCLUDE = /(?:제외|제하지|제하고|면제|부담하지|책임지지|의무가?\s*없|대상(?:이|에서)\s*(?:아니|빠)|공제하지|빼고|뺀\s*나머지)/
+// 범위를 좁히는 표현: "~외의", "~초과", "~에 한하여/한정", "국한", "~에만"
+const RESTORE_SCOPE = /(?:외의|이외|초과(?:하는|한|할)?|에\s*한(?:하여|해|하며|정|하는|한다|하다|함)|한해|한정|국한|에만|만을|만\s*(?:원상|복구|회복|한다|하며|부담|책임|적용|대상))/
+// 임차인의 고의·과실 또는 임차인이 설치·변경한 부분
+const RESTORE_CAUSE = /(?:고의|과실|임차인[의가]?\s*(?:설치|변경|증축|가한|부속)|임차인이\s*(?:설치|변경|증축|시공|반입|가한))/
+// "포함·관계없이·불문"처럼 제한을 무력화하는 표현
+const RESTORE_WAIVE = /(?:포함|까지|불문|막론|관계\s*없)/
+
+function isLimitedRestore(sentence: string): boolean {
+  if (!RESTORE_HIT.test(sentence)) return false
+  const wear = RESTORE_WEAR.test(sentence)
+  const exclude = RESTORE_EXCLUDE.test(sentence)
+  const scope = RESTORE_SCOPE.test(sentence)
+  const cause = RESTORE_CAUSE.test(sentence)
+  const waived = RESTORE_WAIVE.test(sentence)
+  if (waived) return false
+  if (exclude && (wear || cause)) return true
+  if (wear && scope) return true
+  if (cause && scope) return true
+  return false
+}
+
 const RULES: Rule[] = [
   // 원상복구 의무 포괄 부과
   ({ s }) => {
-    const hit = s.filter((x) => /원상\s*(복구|회복)/.test(x))
-    const limited = hit.find((x) => /(통상|자연)/.test(x) && /(제외|부담하지|책임지지)/.test(x))
+    const hit = s.filter((x) => RESTORE_HIT.test(x))
+    const limited = hit.find((x) => isLimitedRestore(x))
     if (limited)
       return {
-        id: 'restore', level: 'safe', title: '원상복구 범위가 통상 손모를 제외하도록 제한됨',
-        reason: '자연 마모·노후는 임차인 책임에서 빠져 있어 퇴거 시 과다 공제 분쟁 위험이 낮습니다.', evidence: quote(limited),
+        id: 'restore', level: 'safe', title: '원상복구 범위가 임차인 귀책·통상 손모 기준으로 제한됨',
+        reason: '고의·과실로 인한 훼손이나 일부 손상만 원상복구 대상으로 정해 두어, 자연 마모·노후까지 과다 공제될 위험이 낮습니다.', evidence: quote(limited),
       }
-    const broad = hit.find((x) => /(일체|모든|전부|전체|자연\s*(마모|손모|노후)|통상(의)?\s*(손모|마모|사용)|노후|도배|장판|신품|새\s*것)/.test(x))
+    const broad = hit.find((x) => /(일체|모든|전부|전체|전액|불문|막론|자연\s*(마모|손모|노후)|통상(의)?\s*(손모|마모|사용)|노후|도배|장판|신품|새\s*것|원상\s*(복구|회복)\s*(비용|공사))/.test(x))
     if (broad)
       return {
         id: 'restore', level: 'danger', title: '임차인에게 원상복구 의무를 포괄적으로 부과',

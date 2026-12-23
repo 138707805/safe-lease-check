@@ -36,10 +36,44 @@ const SYSTEM = `당신은 한국 주택 전월세 계약서를 임차인(세입�
 - level: danger(위험) / warning(주의) / safe(안전)
 - quote: 반드시 계약서 원문에서 그대로 복사한 문장(수정 금지)
 - reason: 임차인이 왜 조심해야 하는지 2문장 이내, 확실하지 않은 법 조항 번호는 쓰지 마세요.
-- summary: 계약 전체에 대한 한두 문장 요약
+- summary: 반드시 한국어로, 계약의 핵심과 주의할 점을 담은 완결된 1~2문장(총 120자 이내). "Heavy" 같은 단어 하나·영어 문장·중간에 끊긴 문장은 금지
+- title·reason·quote도 모두 한국어로 쓰세요.
 반드시 한국어 JSON만 출력하세요. 법률 자문처럼 단정하지 마세요.`
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim()
+
+const SUMMARY_MAX = 160
+
+/** AI가 준 요약을 한국어 1~2문장으로 다듬는다. 영문·단어 조각·빈 값이면 ''. */
+export function normalizeSummary(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  let s = raw.replace(/\s+/g, ' ').trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+  if (!s) return ''
+  const hangul = (s.match(/[가-힣]/g) ?? []).length
+  const latin = (s.match(/[A-Za-z]/g) ?? []).length
+  // 한 단어("Heavy")나 영문 위주 요약은 버리고 규칙 기반 요약으로 대체한다
+  if (hangul < 6 || latin > hangul) return ''
+  const sentences = s.split(/(?<=[.!?。])\s+/).map((t) => t.trim()).filter(Boolean)
+  s = sentences.slice(0, 2).join(' ').replace(/\s+/g, ' ').trim()
+  if (s.length > SUMMARY_MAX) s = s.slice(0, SUMMARY_MAX - 1).trimEnd() + '…'
+  return s
+}
+
+/** AI 요약이 비거나 부실할 때 규칙 엔진 판정으로 만드는 한국어 1~2문장 요약 */
+export function ruleSummary(findings: Finding[]): string {
+  const danger = findings.filter((f) => f.level === 'danger')
+  const warning = findings.filter((f) => f.level === 'warning')
+  const safe = findings.filter((f) => f.level === 'safe')
+  const pick = (t: string) => `'${t.replace(/\s+/g, ' ').slice(0, 40)}'`
+  if (danger.length) {
+    return `위험 항목 ${danger.length}건이 발견되어 계약 전에 수정이 필요해요. 대표적으로 ${pick(danger[0].title)} 항목부터 확인하세요.`
+  }
+  if (warning.length) {
+    return `위험 항목은 없지만 주의 항목 ${warning.length}건이 있어 확인이 필요해요. 특히 ${pick(warning[0].title)} 내용을 계약 전에 확인하세요.`
+  }
+  if (safe.length) return `위험·주의 항목이 없어 비교적 안전한 계약서예요. 안전 특약 ${safe.length}건이 확인됐어요.`
+  return '뚜렷한 위험 항목을 찾지 못했어요. 보증금·시세와 특약 문구를 더 넣어 주세요.'
+}
 
 /** AI 응답을 검증한다. 원문에 없는 인용은 버린다(환각 방지). 형식이 틀리면 throw. */
 export function parseAiOutput(raw: unknown, sourceText: string): { summary: string; findings: Finding[] } {
@@ -71,7 +105,7 @@ export function parseAiOutput(raw: unknown, sourceText: string): { summary: stri
       source: 'ai',
     })
   }
-  return { summary: typeof d.summary === 'string' ? d.summary.slice(0, 400) : '', findings }
+  return { summary: normalizeSummary(d.summary), findings }
 }
 
 export function describeAiError(e: unknown): string {
@@ -112,7 +146,8 @@ export async function analyzeWithAI(input: AnalyzeInput, ai?: AiBinding, timeout
     const extra = ai_.findings.filter((f) => !ruleQuotes.some((q) => q.includes(f.evidence!.text) || f.evidence!.text.includes(q)))
     const order = { danger: 0, warning: 1, safe: 2 }
     const findings = [...base.findings, ...extra].sort((a, b) => order[a.level] - order[b.level])
-    return { ...base, findings, prescriptions: buildPrescriptions(findings), mode: 'ai', aiSummary: ai_.summary || undefined }
+    const summary = ai_.summary || ruleSummary(findings)
+    return { ...base, findings, prescriptions: buildPrescriptions(findings), mode: 'ai', aiSummary: summary }
   } catch (e) {
     console.warn('[safe-lease] Workers AI fallback:', e)
     return { ...base, fallbackReason: describeAiError(e) }

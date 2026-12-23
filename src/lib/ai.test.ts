@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { AI_MODEL, analyzeWithAI, parseAiOutput } from './ai'
+import { AI_MODEL, analyzeWithAI, normalizeSummary, parseAiOutput, ruleSummary } from './ai'
 import { requestAnalysis } from './api'
 import { SAMPLES } from './samples'
 import { onRequestPost } from '../../functions/api/analyze'
@@ -27,8 +27,33 @@ describe('Workers AI 호출과 폴백', () => {
   })
 
   it('문자열 JSON 응답도 파싱한다', () => {
-    const out = parseAiOutput({ response: '결과: {"summary":"s","findings":[]}' }, '')
-    expect(out).toEqual({ summary: 's', findings: [] })
+    const out = parseAiOutput({ response: '결과: {"summary":"안전한 계약서입니다.","findings":[]}' }, '')
+    expect(out).toEqual({ summary: '안전한 계약서입니다.', findings: [] })
+  })
+
+  it('영어·단어 조각 요약은 버리고, 한국어 1~2문장만 남긴다', () => {
+    expect(normalizeSummary('Heavy')).toBe('')
+    expect(normalizeSummary('Heavy penalties for tenants, including high fees for repairs and renovations.')).toBe('')
+    expect(normalizeSummary('위험 항목이 3건 있어요. 주의 항목도 2건 있어요. 추가 문장은 잘라요.')).toBe('위험 항목이 3건 있어요. 주의 항목도 2건 있어요.')
+    expect(normalizeSummary('  "보증금 반환 조항을 꼭 확인하세요!"  ')).toBe('보증금 반환 조항을 꼭 확인하세요!')
+  })
+
+  it('AI가 영문·단어 조각 요약을 줘도 한국어 규칙 요약으로 대체된다', async () => {
+    for (const summary of ['Heavy', 'Heavy penalties for tenants, including high fees for repairs and renovations.']) {
+      const ai = fakeAi(async () => ({ response: { summary, findings: [] } }))
+      const r = await analyzeWithAI(toxic, ai)
+      expect(r.mode).toBe('ai')
+      expect(r.aiSummary).toMatch(/[가-힣]{2,}/)
+      expect(r.aiSummary).toContain('위험')
+      expect(r.aiSummary!.length).toBeLessThanOrEqual(160)
+    }
+  })
+
+  it('규칙 기반 요약은 판정에 따라 1~2문장 한국어로 만든다', async () => {
+    const base = await analyzeWithAI(toxic, undefined)
+    expect(ruleSummary(base.findings)).toContain('위험')
+    const safe = ruleSummary([{ id: 'x', level: 'safe', source: 'rules', title: '안전', reason: '이유', evidence: { kind: 'quote', text: '문장' } }] as never)
+    expect(safe).toContain('안전한 계약서')
   })
 
   it('바인딩이 없으면 규칙 엔진으로 폴백', async () => {
