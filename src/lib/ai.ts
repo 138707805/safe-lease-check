@@ -51,8 +51,8 @@ export function normalizeSummary(raw: unknown): string {
   if (!s) return ''
   const hangul = (s.match(/[가-힣]/g) ?? []).length
   const latin = (s.match(/[A-Za-z]/g) ?? []).length
-  // 한 단어("Heavy")나 영문 위주 요약은 버리고 규칙 기반 요약으로 대체한다
-  if (hangul < 6 || latin > hangul) return ''
+  // 한 단어("Heavy")·영문 위주·영문이 섞인 어색한 요약은 버리고 규칙 기반 요약으로 대체한다
+  if (hangul < 6 || latin * 2 > hangul) return ''
   const sentences = s.split(/(?<=[.!?。])\s+/).map((t) => t.trim()).filter(Boolean)
   s = sentences.slice(0, 2).join(' ').replace(/\s+/g, ' ').trim()
   if (s.length > SUMMARY_MAX) s = s.slice(0, SUMMARY_MAX - 1).trimEnd() + '…'

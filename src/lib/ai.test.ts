@@ -33,13 +33,15 @@ describe('Workers AI 호출과 폴백', () => {
 
   it('영어·단어 조각 요약은 버리고, 한국어 1~2문장만 남긴다', () => {
     expect(normalizeSummary('Heavy')).toBe('')
+    expect(normalizeSummary('Heavy 특약이 있습니다.')).toBe('')
     expect(normalizeSummary('Heavy penalties for tenants, including high fees for repairs and renovations.')).toBe('')
+    expect(normalizeSummary('HUG 반환보증에 가입하세요.')).toBe('HUG 반환보증에 가입하세요.')
     expect(normalizeSummary('위험 항목이 3건 있어요. 주의 항목도 2건 있어요. 추가 문장은 잘라요.')).toBe('위험 항목이 3건 있어요. 주의 항목도 2건 있어요.')
     expect(normalizeSummary('  "보증금 반환 조항을 꼭 확인하세요!"  ')).toBe('보증금 반환 조항을 꼭 확인하세요!')
   })
 
   it('AI가 영문·단어 조각 요약을 줘도 한국어 규칙 요약으로 대체된다', async () => {
-    for (const summary of ['Heavy', 'Heavy penalties for tenants, including high fees for repairs and renovations.']) {
+    for (const summary of ['Heavy', 'Heavy 특약이 있습니다.', 'Heavy penalties for tenants, including high fees for repairs and renovations.']) {
       const ai = fakeAi(async () => ({ response: { summary, findings: [] } }))
       const r = await analyzeWithAI(toxic, ai)
       expect(r.mode).toBe('ai')
