@@ -286,12 +286,21 @@ const RULES: Rule[] = [
   },
 ]
 
-/** 보호 특약이 있으면 안전, 없으면 위험/주의 */
+// "~하지 않을 경우 해제"처럼 조건으로 쓰인 부정은 임차인을 보호하는 문구이므로 제외
+const REFUSED = '[^.,]{0,10}(?:않|없|못|거부|아니)(?!을|아|으면|는\\s*경우|하는\\s*경우|할|될)'
+const refuses = (verbs: string) => new RegExp(`(?:${verbs})${REFUSED}`)
+
+/**
+ * 보호 내용(ok)이 확인될 때만 안전으로 판정한다.
+ * 같은 주제를 다루지만 반대로 적힌 문구(against)는 위험, 둘 다 아니면 누락으로 본다.
+ */
 const PROTECTIONS: {
   id: string
   only?: LeaseType
   when?: (c: { seniorDebt: number; text: string }) => boolean
   present: RegExp[]
+  ok: RegExp
+  against: RegExp
   missingLevel: (t: LeaseType) => Level
   safeTitle: string
   missingTitle: string
@@ -301,6 +310,8 @@ const PROTECTIONS: {
 }[] = [
   {
     id: 'next-day', present: [/(익일|다음\s*날)/, /(근저당|저당|담보|권리|대출)/],
+    ok: /(설정|이전|변경|변동|제공|처분|대출|받)(?:을|를|은|는|이)?\s*(?:하지|되지|시키지|지|할\s*수)?\s*(?:않|아니|못|금지|없)/,
+    against: /(설정|제공|처분|대출)(?:을|를)?\s*(?:할|받을)\s*수\s*있|임차인[^.]*이의[^.,]{0,10}(?:않|없|못)/,
     missingLevel: (t) => (t === 'jeonse' ? 'danger' : 'warning'),
     safeTitle: '전입신고 익일 효력 공백 방어 특약 있음',
     missingTitle: '전입신고·확정일자 익일 효력 공백 방어 특약 누락',
@@ -310,6 +321,8 @@ const PROTECTIONS: {
   },
   {
     id: 'guarantee', only: 'jeonse', present: [/(보증\s*보험|반환\s*보증|HUG|주택도시보증공사|SGI|서울보증|HF|주택금융공사)/],
+    ok: /(협조|동의|해제|무효|가입(?:을|에)?\s*(?:할\s*수\s*있|가능))/,
+    against: new RegExp(`${refuses('협조|동의|책임').source}|포기|가입[^.,]{0,10}(?:할\\s*수\\s*없|하지\\s*(?:않는다|않기로|아니한다|못한다)|불가(?!\\s*(?:시|능?\\s*(?:할|한|하면|해|시|일))))`),
     missingLevel: () => 'warning',
     safeTitle: '전세보증금반환보증 가입 협조 특약 있음',
     missingTitle: '전세보증금반환보증 가입 협조 특약 누락',
@@ -319,6 +332,8 @@ const PROTECTIONS: {
   },
   {
     id: 'loan', only: 'jeonse', present: [/대출/, /(불가|거절|안\s*될|않을|승인되지|실행되지|부결)/, /(무효|해제|반환)/],
+    ok: /(무효|해제|반환)/,
+    against: new RegExp(`${refuses('반환|해제|무효').source}|몰수|위약금(?!\\s*없이)`),
     missingLevel: () => 'warning',
     safeTitle: '전세자금대출 불가 시 계약 무효 특약 있음',
     missingTitle: '전세자금대출 불가 시 계약 무효 특약 누락',
@@ -328,6 +343,8 @@ const PROTECTIONS: {
   },
   {
     id: 'tax', present: [/(국세|지방세|체납|완납|납세)/],
+    ok: /(제시|제출|교부|첨부|완납|확인|해제|열람|체납[^.,]{0,10}없)/,
+    against: new RegExp(`체납[^.,]{0,12}있(?:으며|음|고|다|지만|으나)|${refuses('제시|제출|교부|첨부|열람|고지|설명|확인').source}`),
     missingLevel: () => 'warning',
     safeTitle: '임대인 세금 체납 확인 특약 있음',
     missingTitle: '임대인 국세·지방세 체납 확인 특약 누락',
@@ -337,6 +354,8 @@ const PROTECTIONS: {
   },
   {
     id: 'mortgage-cancel', only: 'jeonse', when: (c) => c.seniorDebt > 0, present: [/(말소|감액)/],
+    ok: /(말소|감액)(?:등기)?(?:을|를)?\s*(?:하|한|해|조건|완료|등기)/,
+    against: refuses('말소|감액'),
     missingLevel: () => 'warning',
     safeTitle: '기존 근저당 말소·감액 조건 특약 있음',
     missingTitle: '기존 근저당 말소·감액 조건 특약 누락',
@@ -347,6 +366,8 @@ const PROTECTIONS: {
   {
     id: 'prior-tenants', when: (c) => /다가구/.test(c.text),
     present: [/(선순위\s*(임대차|임차|보증금)|확정일자\s*부여\s*현황|임대차\s*정보|다른\s*임차인)/],
+    ok: /(제시|제출|제공|교부|첨부|고지|확인|열람)/,
+    against: refuses('제시|제출|제공|교부|첨부|고지|설명|확인|열람'),
     missingLevel: (t) => (t === 'jeonse' ? 'danger' : 'warning'),
     safeTitle: '다가구 선순위 임대차 정보 확인 특약 있음',
     missingTitle: '다가구주택 선순위 임차인 보증금 확인 특약 누락',
@@ -356,6 +377,8 @@ const PROTECTIONS: {
   },
   {
     id: 'agent', when: (c) => /(대리인|대리\s*계약|위임을\s*받)/.test(c.text), present: [/(위임장|인감\s*증명)/],
+    ok: /(첨부|제시|제출|교부|확인|지참)/,
+    against: new RegExp(`(?:위임장|인감\\s*증명서?)[^.,]{0,8}(?:없이|생략)|${refuses('첨부|제시|제출|교부|확인|지참').source}`),
     missingLevel: () => 'warning',
     safeTitle: '대리 계약 위임장·인감증명 확인 있음',
     missingTitle: '대리인 계약인데 위임장·인감증명 확인 특약 누락',
@@ -388,19 +411,22 @@ export function analyze(input: AnalyzeInput): AnalyzeResult {
 
   if (deposit !== undefined && marketPrice) {
     const debt = seniorDebt ?? 0
+    const debtUnknown = seniorDebt === undefined
     ratio = (debt + deposit) / marketPrice
     const pct = (ratio * 100).toFixed(1)
     const calc = `(선순위 채권 ${formatManwon(debt)} + 보증금 ${formatManwon(deposit)}) ÷ 시세 ${formatManwon(marketPrice)} = ${pct}% (기준 70%)` +
-      (seniorDebt === undefined ? ' · 근저당 정보가 없어 0원으로 계산' : '') +
+      (debtUnknown ? ' · 근저당 정보가 없어 0원으로 계산' : '') +
       (extracted.includes('seniorDebt') ? ' · 등기부 채권최고액 합계(말소된 건이 섞였는지 확인하세요)' : '')
-    const level: Level = ratio > 0.7 ? 'danger' : ratio > 0.6 ? 'warning' : 'safe'
+    // 근저당을 모르면 비율이 낮아도 안전으로 판정하지 않는다
+    const level: Level = ratio > 0.7 ? 'danger' : ratio > 0.6 || debtUnknown ? 'warning' : 'safe'
     findings.push({
       id: 'ratio', level, source: 'rules', evidence: { kind: 'calc', text: calc },
       title: level === 'danger' ? `깡통전세 위험: 선순위 채권+보증금이 시세의 ${pct}%`
+        : ratio <= 0.6 && debtUnknown ? `근저당을 확인하지 않은 계산값: 보증금만 시세의 ${pct}%`
         : level === 'warning' ? `선순위 채권+보증금이 시세의 ${pct}% — 70% 기준에 근접`
-        : `선순위 채권+보증금이 시세의 ${pct}%로 안정권`,
+        : `선순위 채권+보증금이 시세의 ${pct}%로 70% 기준 이하`,
       reason: '경매 낙찰가는 보통 시세보다 낮아서, 선순위 채권과 보증금의 합이 시세의 70%를 넘으면 보증금을 다 돌려받지 못할 위험이 커집니다(흔히 깡통전세 신호로 봅니다).',
-      clause: level === 'safe' ? undefined : CLAUSES.mortgageCancel,
+      clause: ratio > 0.6 ? CLAUSES.mortgageCancel : undefined,
     })
   } else if (input.leaseType === 'jeonse') {
     findings.push({
@@ -419,7 +445,13 @@ export function analyze(input: AnalyzeInput): AnalyzeResult {
     for (const p of PROTECTIONS) {
       if (p.only && p.only !== input.leaseType) continue
       if (p.when && !p.when({ seniorDebt: seniorDebt ?? 0, text })) continue
-      const hit = find(s, ...p.present)
+      const topic = s.filter((x) => p.present.every((r) => r.test(x)))
+      const against = topic.find((x) => p.against.test(x))
+      if (against) {
+        findings.push({ id: p.id, level: 'danger', title: `임차인 보호와 반대로 적힌 문구 (${p.safeTitle.replace(/ (특약 )?있음$/, '')})`, reason: p.reason, evidence: quote(against), clause: p.clause, source: 'rules' })
+        continue
+      }
+      const hit = topic.find((x) => p.ok.test(x))
       findings.push(hit
         ? { id: p.id, level: 'safe', title: p.safeTitle, reason: p.reason, evidence: quote(hit), source: 'rules' }
         : { id: p.id, level: p.missingLevel(input.leaseType), title: p.missingTitle, reason: p.reason, evidence: missing(p.missingWhat), clause: p.clause, source: 'rules' })

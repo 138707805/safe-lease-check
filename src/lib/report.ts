@@ -23,7 +23,9 @@ export function overallVerdict(result: AnalyzeResult): { level: Level; label: st
   if (!result.findings.length) return null
   if (has('danger')) return { level: 'danger', label: '계약 보류 권장', text: '위험 항목을 특약 수정·추가로 해소하기 전에는 계약금 입금을 미루세요.' }
   if (has('warning')) return { level: 'warning', label: '보완 후 진행', text: '주의 항목을 특약으로 보완하고 서류를 직접 확인한 뒤 진행하세요.' }
-  return { level: 'safe', label: '비교적 안전', text: '큰 위험은 보이지 않아요. 잔금 전 등기부등본을 다시 떼어 권리 변동을 확인하세요.' }
+  // 비율 계산 결과만 있으면 계약서 문구는 읽지 않은 상태다
+  if (result.findings.every((f) => f.id === 'ratio')) return { level: 'warning', label: '금액만 확인함', text: '계약서 문구는 아직 확인하지 않았어요. 특약 내용을 붙여넣어 다시 진단하세요.' }
+  return { level: 'safe', label: '찾은 위험 없음 (안전 보장 아님)', text: '이 도구가 살펴본 항목에서는 위험 문구를 찾지 못했어요. 놓친 위험이 있을 수 있으니 등기부등본과 아래 서류를 직접 확인하세요.' }
 }
 
 /** 집주인·공인중개사에게 그대로 보낼 요청 메시지 */

@@ -199,7 +199,7 @@ export default function App() {
         </section>
 
         <div aria-live="polite" aria-busy={loading}>
-          {loading && <p className="text-center font-semibold text-slate-700">🔎 계약서를 판독하고 있어요…</p>}
+          {loading && <p className="text-center font-semibold text-slate-700">🔎 계약서를 판독하고 있어요… AI 분석은 20초 정도 걸릴 수 있어요.</p>}
           {result && !loading && <Results result={result.data} text={result.text} headingRef={resultsRef} />}
         </div>
       </main>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { analyze, formatManwon, parseKoreanAmount, validateInput } from './engine'
+import { analyze, CLAUSES, formatManwon, parseKoreanAmount, validateInput } from './engine'
 import { SAMPLES } from './samples'
 import { buildReport, landlordMessage, overallVerdict } from './report'
 import type { AnalyzeInput, Level } from './types'
@@ -50,7 +50,8 @@ describe('깡통전세 비율', () => {
   })
   it('60~70% → 주의, 60% 이하 → 안전', () => {
     expect(levelOf({ ...base, deposit: 13000, marketPrice: 20000 }, 'ratio')).toBe('warning')
-    expect(levelOf({ ...base, deposit: 12000, marketPrice: 20000 }, 'ratio')).toBe('safe')
+    expect(levelOf({ ...base, deposit: 12000, marketPrice: 20000, seniorDebt: 0 }, 'ratio')).toBe('safe')
+    expect(levelOf({ ...base, deposit: 12000, marketPrice: 20000 }, 'ratio')).toBe('warning') // 근저당 모름
   })
   it('본문에서 보증금·시세·채권최고액을 추출한다', () => {
     const r = analyze({ ...base, text: '보증금 일금 이억원정\n매매 시세: 4억원\n채권최고액 금60,000,000원\n채권최고액 금 4,000만원' })
@@ -145,6 +146,37 @@ describe('특약 규칙', () => {
     expect(levelOf(m('임대인의 대리인이 계약한다.'), 'agent')).toBe('warning')
     expect(levelOf(m('임대인의 대리인이 위임장을 첨부하여 계약한다.'), 'agent')).toBe('safe')
   })
+  it.each([
+    ['next-day', '임대인은 잔금일 다음 날 해당 주택을 담보로 대출을 받을 수 있으며 임차인은 이의를 제기하지 않는다.'],
+    ['guarantee', '임대인은 전세보증금반환보증 가입에 협조하지 않는다.'],
+    ['guarantee', '본 주택은 HUG 보증보험 가입 불가 물건이다.'],
+    ['loan', '전세대출이 거절되더라도 계약금은 반환하지 않는다.'],
+    ['tax', '임대인에게 국세 체납 사실이 있으며 임차인은 이를 알고 계약한다.'],
+    ['tax', '임대인은 국세 완납증명서를 제시하지 않는다.'],
+    ['mortgage-cancel', '기존 근저당권은 말소하지 않는다.'],
+    ['prior-tenants', '다가구주택으로 선순위 보증금은 임차인에게 고지하지 않는다.'],
+    ['agent', '대리인이 위임장 없이 계약한다.'],
+  ])('보호 특약과 반대로 적힌 문구는 안전이 아니라 위험: %s %s', (id, text) => {
+    expect(levelOf({ leaseType: 'jeonse', text, seniorDebt: 5000 }, id)).toBe('danger')
+  })
+  it.each([
+    ['next-day', CLAUSES.nextDay],
+    ['guarantee', CLAUSES.guarantee],
+    ['guarantee', '임대인이 보증보험 가입에 협조하지 않을 경우 임차인은 계약을 해제할 수 있다.'],
+    ['guarantee', '보증보험 가입이 불가능할 경우 계약을 해제하고 계약금을 반환한다.'],
+    ['loan', CLAUSES.loan],
+    ['loan', '대출이 거절되면 위약금 없이 해제하고 계약금을 반환한다.'],
+    ['tax', CLAUSES.tax],
+    ['tax', '임대인은 국세·지방세 체납이 없음을 확인한다.'],
+    ['mortgage-cancel', CLAUSES.mortgageCancel],
+    ['prior-tenants', '다가구주택. ' + CLAUSES.priorTenants],
+    ['agent', CLAUSES.agent],
+  ])('제대로 적힌 보호 특약은 안전: %s %s', (id, text) => {
+    expect(levelOf({ leaseType: 'jeonse', text, seniorDebt: 5000 }, id)).toBe('safe')
+  })
+  it('금액만 넣으면 안전 판정을 하지 않는다', () => {
+    expect(overallVerdict(analyze({ leaseType: 'jeonse', text: '', deposit: 20000, marketPrice: 40000, seniorDebt: 0 }))?.label).toBe('금액만 확인함')
+  })
   it('본문이 없으면 문구 규칙을 돌리지 않는다', () => {
     expect(analyze({ leaseType: 'monthly', text: '' }).findings).toEqual([])
   })
@@ -178,9 +210,9 @@ describe('샘플 3종 진단', () => {
     expect(analyze(safe).prescriptions).toEqual([])
   })
 
-  it('종합 판정: 위험 있으면 보류, 안전 샘플은 비교적 안전', () => {
+  it('종합 판정: 위험 있으면 보류, 안전 샘플도 안전을 보장하지 않는다', () => {
     expect(overallVerdict(analyze(toxic))?.label).toBe('계약 보류 권장')
-    expect(overallVerdict(analyze(safe))?.label).toBe('비교적 안전')
+    expect(overallVerdict(analyze(safe))?.label).toContain('안전 보장 아님')
     expect(overallVerdict(analyze({ leaseType: 'monthly', text: '' }))).toBeNull()
   })
 

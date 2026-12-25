@@ -1,7 +1,7 @@
 import { analyze } from './engine'
 import type { AnalyzeInput, AnalyzeResult } from './types'
 
-export const CLIENT_TIMEOUT_MS = 9500
+export const CLIENT_TIMEOUT_MS = 23000
 
 /** /api/analyze(Workers AI)를 부르고, 서버가 없거나 실패하면 브라우저에서 규칙 엔진으로 분석한다. */
 export async function requestAnalysis(

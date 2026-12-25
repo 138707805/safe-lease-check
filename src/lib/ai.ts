@@ -2,7 +2,7 @@ import { analyze, buildPrescriptions } from './engine'
 import type { AnalyzeInput, AnalyzeResult, Finding, Level } from './types'
 
 export const AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
-export const AI_TIMEOUT_MS = 7000
+export const AI_TIMEOUT_MS = 20000
 const AI_TEXT_LIMIT = 6000
 
 /** Workers AI 바인딩(env.AI)에서 쓰는 부분만 */
@@ -19,7 +19,7 @@ const SCHEMA = {
       items: {
         type: 'object',
         properties: {
-          level: { type: 'string', enum: ['danger', 'warning', 'safe'] },
+          level: { type: 'string', enum: ['danger', 'warning'] },
           title: { type: 'string' },
           reason: { type: 'string' },
           quote: { type: 'string' },
@@ -33,16 +33,17 @@ const SCHEMA = {
 
 const SYSTEM = `당신은 한국 주택 전월세 계약서를 임차인(세입자) 입장에서 사전 점검하는 도우미입니다.
 규칙 엔진이 이미 찾은 항목 목록을 참고해, 규칙 엔진이 놓친 임차인에게 불리하거나 모호한 특약만 최대 5개 찾으세요.
-- level: danger(위험) / warning(주의) / safe(안전)
+- level: danger(위험) / warning(주의)
 - quote: 반드시 계약서 원문에서 그대로 복사한 문장(수정 금지)
 - reason: 임차인이 왜 조심해야 하는지 2문장 이내, 확실하지 않은 법 조항 번호는 쓰지 마세요.
 - summary: 반드시 한국어로, 계약의 핵심과 주의할 점을 담은 완결된 1~2문장(총 120자 이내). "Heavy" 같은 단어 하나·영어 문장·중간에 끊긴 문장은 금지
 - title·reason·quote도 모두 한국어로 쓰세요.
-반드시 한국어 JSON만 출력하세요. 법률 자문처럼 단정하지 마세요.`
+반드시 한국어 JSON만 출력하세요. 법률 자문처럼 단정하지 말고, 계약이 안전하다거나 문제없다고 쓰지 마세요.`
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 const SUMMARY_MAX = 160
+const REASSURING = /안전|안심|문제(?:가|는|점이)?\s*없|위험(?:이|은|성이)?\s*(?:없|낮)|유리/
 
 /** AI가 준 요약을 한국어 1~2문장으로 다듬는다. 영문·단어 조각·빈 값이면 ''. */
 export function normalizeSummary(raw: unknown): string {
@@ -71,7 +72,7 @@ export function ruleSummary(findings: Finding[]): string {
   if (warning.length) {
     return `위험 항목은 없지만 주의 항목 ${warning.length}건이 있어 확인이 필요해요. 특히 ${pick(warning[0].title)} 내용을 계약 전에 확인하세요.`
   }
-  if (safe.length) return `위험·주의 항목이 없어 비교적 안전한 계약서예요. 안전 특약 ${safe.length}건이 확인됐어요.`
+  if (safe.length) return '살펴본 항목에서는 위험 문구를 찾지 못했어요. 안전을 보장하는 결과는 아니니 서류를 직접 확인하세요.'
   return '뚜렷한 위험 항목을 찾지 못했어요. 보증금·시세와 특약 문구를 더 넣어 주세요.'
 }
 
@@ -92,7 +93,8 @@ export function parseAiOutput(raw: unknown, sourceText: string): { summary: stri
     if (!item || typeof item !== 'object') continue
     const f = item as Record<string, unknown>
     const level = f.level as Level
-    if (!['danger', 'warning', 'safe'].includes(level)) continue
+    // AI가 '안전'이라고 한 항목은 검증할 수 없어 쓰지 않는다
+    if (!['danger', 'warning'].includes(level)) continue
     if (typeof f.title !== 'string' || typeof f.reason !== 'string' || typeof f.quote !== 'string') continue
     const q = norm(f.quote)
     if (q.length < 4 || !haystack.includes(q)) continue
@@ -146,7 +148,8 @@ export async function analyzeWithAI(input: AnalyzeInput, ai?: AiBinding, timeout
     const extra = ai_.findings.filter((f) => !ruleQuotes.some((q) => q.includes(f.evidence!.text) || f.evidence!.text.includes(q)))
     const order = { danger: 0, warning: 1, safe: 2 }
     const findings = [...base.findings, ...extra].sort((a, b) => order[a.level] - order[b.level])
-    const summary = ai_.summary || ruleSummary(findings)
+    // AI가 계약을 안심시키는 요약을 쓰면 규칙 요약으로 바꾼다
+    const summary = ai_.summary && !REASSURING.test(ai_.summary) ? ai_.summary : ruleSummary(findings)
     return { ...base, findings, prescriptions: buildPrescriptions(findings), mode: 'ai', aiSummary: summary }
   } catch (e) {
     console.warn('[safe-lease] Workers AI fallback:', e)

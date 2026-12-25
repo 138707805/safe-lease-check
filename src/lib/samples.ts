@@ -63,7 +63,7 @@ export const SAMPLES: Sample[] = [
   {
     id: 'safe-standard',
     emoji: '✅',
-    title: '비교적 안전한 표준 계약서',
+    title: '보호 특약을 갖춘 표준 계약서',
     desc: '보증금 2억 / 시세 4억 / 근저당 없음. 보호 특약이 잘 들어간 예',
     input: {
       leaseType: 'jeonse',

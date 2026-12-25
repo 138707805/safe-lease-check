@@ -55,7 +55,14 @@ describe('Workers AI 호출과 폴백', () => {
     const base = await analyzeWithAI(toxic, undefined)
     expect(ruleSummary(base.findings)).toContain('위험')
     const safe = ruleSummary([{ id: 'x', level: 'safe', source: 'rules', title: '안전', reason: '이유', evidence: { kind: 'quote', text: '문장' } }] as never)
-    expect(safe).toContain('안전한 계약서')
+    expect(safe).toContain('안전을 보장하는 결과는 아니니')
+  })
+
+  it('AI가 안전하다고 해도 결과에 옮기지 않는다', async () => {
+    const ai = fakeAi(async () => ({ response: { summary: '전반적으로 안전한 계약이에요.', findings: [{ level: 'safe', title: '관리비 적정', reason: '적정해요.', quote: '관리비 7만원' }] } }))
+    const r = await analyzeWithAI(toxic, ai)
+    expect(r.findings.some((f) => f.source === 'ai')).toBe(false)
+    expect(r.aiSummary).toContain('위험 항목')
   })
 
   it('바인딩이 없으면 규칙 엔진으로 폴백', async () => {
