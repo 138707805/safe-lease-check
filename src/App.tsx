@@ -173,7 +173,7 @@ export default function App() {
                 value={form.text}
                 onChange={(e) => set('text', e.target.value)}
                 placeholder={'예) 임차인은 퇴거 시 실내 일체를 원상복구한다.\n보증금은 새로운 임차인이 입주한 후 반환한다.'}
-                className={inputCls + ' font-mono text-sm'}
+                className={inputCls + ' font-mono'}
                 aria-describedby="text-count"
               />
               <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
