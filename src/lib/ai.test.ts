@@ -35,6 +35,7 @@ describe('Workers AI 호출과 폴백', () => {
     expect(normalizeSummary('Heavy')).toBe('')
     expect(normalizeSummary('Heavy 특약이 있습니다.')).toBe('')
     expect(normalizeSummary('Heavy penalties for tenants, including high fees for repairs and renovations.')).toBe('')
+    expect(normalizeSummary('When 전세보증금반환보증 가입에 협조하지 않으면, 임차인은 보증금을 돌려받기 어렵습니다.')).toBe('')
     expect(normalizeSummary('HUG 반환보증에 가입하세요.')).toBe('HUG 반환보증에 가입하세요.')
     expect(normalizeSummary('위험 항목이 3건 있어요. 주의 항목도 2건 있어요. 추가 문장은 잘라요.')).toBe('위험 항목이 3건 있어요. 주의 항목도 2건 있어요.')
     expect(normalizeSummary('  "보증금 반환 조항을 꼭 확인하세요!"  ')).toBe('보증금 반환 조항을 꼭 확인하세요!')

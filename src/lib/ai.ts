@@ -53,7 +53,8 @@ export function normalizeSummary(raw: unknown): string {
   const hangul = (s.match(/[가-힣]/g) ?? []).length
   const latin = (s.match(/[A-Za-z]/g) ?? []).length
   // 한 단어("Heavy")·영문 위주·영문이 섞인 어색한 요약은 버리고 규칙 기반 요약으로 대체한다
-  if (hangul < 6 || latin * 2 > hangul) return ''
+  // 소문자가 섞인 영어 단어("When 전세…")로 시작해도 버린다. HUG 같은 대문자 약어는 괜찮다
+  if (hangul < 6 || latin * 2 > hangul || /^[A-Za-z]*[a-z]/.test(s)) return ''
   const sentences = s.split(/(?<=[.!?。])\s+/).map((t) => t.trim()).filter(Boolean)
   s = sentences.slice(0, 2).join(' ').replace(/\s+/g, ' ').trim()
   if (s.length > SUMMARY_MAX) s = s.slice(0, SUMMARY_MAX - 1).trimEnd() + '…'
